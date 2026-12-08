@@ -1,5 +1,6 @@
 
 import streamlit as st
+from pathlib import Path
 from dotenv import load_dotenv
 
 from llama_index.core import (
@@ -14,19 +15,19 @@ from llama_index.llms.google_genai import GoogleGenAI
 
 load_dotenv()
 
-# Page configuration
 st.set_page_config(
     page_title="ASTU Study Companion",
     page_icon="🎓",
     layout="centered"
 )
 
+
 # Load the RAG system only once
 @st.cache_resource
 def load_chatbot():
 
     Settings.embed_model = FastEmbedEmbedding(
-    model_name="BAAI/bge-small-en-v1.5"
+        model_name="BAAI/bge-small-en-v1.5"
     )
 
     Settings.llm = GoogleGenAI(
@@ -58,6 +59,90 @@ def load_chatbot():
     return query_engine
 
 
+# Group consecutive PDF pages
+def format_sources(source_nodes):
+
+    sources = {}
+
+    for source in source_nodes:
+
+        metadata = source.node.metadata
+
+        filename = metadata.get("file_name", "Lecture notes")
+        page = metadata.get("page_label")
+
+        if page is not None:
+            try:
+                sources.setdefault(filename, []).append(int(page))
+            except (ValueError, TypeError):
+                pass
+
+    formatted_sources = []
+
+    for filename, pages in sources.items():
+
+        pages = sorted(set(pages))
+
+        if not pages:
+            continue
+
+        ranges = []
+        start = previous = pages[0]
+
+        for page in pages[1:]:
+
+            if page == previous + 1:
+                previous = page
+            else:
+                ranges.append(
+                    str(start) if start == previous
+                    else f"{start}-{previous}"
+                )
+                start = previous = page
+
+        ranges.append(
+            str(start) if start == previous
+            else f"{start}-{previous}"
+        )
+
+        formatted_sources.append({
+            "filename": filename,
+            "pages": ", ".join(ranges)
+        })
+
+    return formatted_sources
+
+
+# Display a source and its downloadable PDF
+def display_sources(sources):
+
+    with st.expander("📚 View lecture sources"):
+
+        for source in sources:
+
+            filename = source["filename"]
+            pages = source["pages"]
+
+            st.write(f"📄 **{filename} — Pages {pages}**")
+
+            pdf_path = Path("data") / filename
+
+            if pdf_path.is_file():
+
+                with open(pdf_path, "rb") as pdf_file:
+
+                    st.download_button(
+                        label=f"Open / Download {filename}",
+                        data=pdf_file.read(),
+                        file_name=filename,
+                        mime="application/pdf",
+                        key=f"{filename}_{pages}"
+                    )
+
+            else:
+                st.warning(f"PDF file not found: {filename}")
+
+
 # Application design
 st.title("🎓 ASTU Study Companion")
 
@@ -68,36 +153,43 @@ st.write(
 
 st.divider()
 
+
 # Load chatbot
 try:
+
     query_engine = load_chatbot()
     st.success("Study Companion is ready!")
 
 except Exception as e:
+
     st.error(f"Could not load the chatbot: {e}")
     st.stop()
+
 
 # Initialize conversation history
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
+
 # Display previous messages
 for message in st.session_state.messages:
 
     with st.chat_message(message["role"]):
+
         st.markdown(message["content"])
 
         if message["role"] == "assistant" and message.get("sources"):
-            with st.expander("View sources"):
-                for source in message["sources"]:
-                    st.write(source)
+            display_sources(message["sources"])
+
 
 # Accept a new question
-question = st.chat_input("Ask a question about your lecture notes...")
+question = st.chat_input(
+    "Ask a question about your lecture notes..."
+)
+
 
 if question:
 
-    # Display student question
     st.session_state.messages.append({
         "role": "user",
         "content": question
@@ -106,41 +198,33 @@ if question:
     with st.chat_message("user"):
         st.markdown(question)
 
+
     # Generate answer
     with st.chat_message("assistant"):
 
         with st.spinner("Searching your lecture notes..."):
 
             try:
+
                 response = query_engine.query(question)
 
                 answer = str(response)
 
-                sources = []
-
-                for source in response.source_nodes:
-                    metadata = source.node.metadata
-
-                    filename = metadata.get(
-                        "file_name",
-                        metadata.get("file_path", "Lecture notes")
-                    )
-
-                    if filename not in sources:
-                        sources.append(filename)
+                formatted_sources = format_sources(
+                    response.source_nodes
+                )
 
                 st.markdown(answer)
 
-                if sources:
-                    with st.expander("View sources"):
-                        for source in sources:
-                            st.write(f"📄 {source}")
+                if formatted_sources:
+                    display_sources(formatted_sources)
 
                 st.session_state.messages.append({
                     "role": "assistant",
                     "content": answer,
-                    "sources": sources
+                    "sources": formatted_sources
                 })
 
             except Exception as e:
+
                 st.error(f"Something went wrong: {e}")
