@@ -1,0 +1,18 @@
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Secrets
+.env
+.env.*
+
+# Local data and generated index
+data/
+storage/
+
+# Other
+.streamlit/secrets.toml
+.DS_Store
