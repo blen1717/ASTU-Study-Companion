@@ -1,80 +1,37 @@
-from llama_index.core import (
-    SimpleDirectoryReader,
-    VectorStoreIndex,
-    Settings,
-    StorageContext,
-    load_index_from_storage
-)
-
+import time
 from dotenv import load_dotenv
-from llama_index.core import (
-    SimpleDirectoryReader,
-    VectorStoreIndex,
-    Settings
-)
+from llama_index.core import SimpleDirectoryReader, VectorStoreIndex, Settings
 from llama_index.core.node_parser import SentenceSplitter
-from llama_index.embeddings.fastembed import FastEmbedEmbedding
-# Load API key
-load_dotenv()
+from llama_index.embeddings.google_genai import GoogleGenAIEmbedding
 
-print("STEP 1: Loading lecture notes...", flush=True)
+load_dotenv()
+Settings.embed_model = GoogleGenAIEmbedding()
 
 documents = SimpleDirectoryReader(
-    input_dir="data",
-    required_exts=[".txt", ".pdf"],
-    recursive=True
+    "data", required_exts=[".txt", ".pdf"], recursive=True
 ).load_data()
+print("Documents loaded:", len(documents))
 
-print(f"Documents loaded: {len(documents)}", flush=True)
+nodes = SentenceSplitter(chunk_size=1024, chunk_overlap=100).get_nodes_from_documents(documents)
+print("Chunks created:", len(nodes))
 
-# Split notes into chunks
-print("STEP 2: Splitting documents...", flush=True)
+index = VectorStoreIndex(nodes=[])   # start with an empty index
+BATCH = 25                           # ~25 chunks per minute stays under the limit
 
-splitter = SentenceSplitter(
-    chunk_size=1024,
-    chunk_overlap=100
-)
+for i in range(0, len(nodes), BATCH):
+    batch = nodes[i:i + BATCH]
+    while True:
+        try:
+            index.insert_nodes(batch)
+            break
+        except Exception as e:
+            if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+                print("Rate limit hit, waiting 60 seconds...")
+                time.sleep(60)
+            else:
+                raise
+    print(f"Embedded {min(i + BATCH, len(nodes))}/{len(nodes)}")
+    time.sleep(55)                   # pause so the per-minute limit resets
 
-nodes = splitter.get_nodes_from_documents(documents)
-
-print(f"Chunks created: {len(nodes)}", flush=True)
-
-# Configure Google embedding model
-print("STEP 3: Loading Google embedding model...", flush=True)
-
-Settings.embed_model = FastEmbedEmbedding(
-    model_name="BAAI/bge-small-en-v1.5"
-)
-
-print("Embedding model ready!", flush=True)
-
-# Create vector index
-print("STEP 4: Creating vector index...", flush=True)
-
-index = VectorStoreIndex(nodes)
-# Save index to disk
 index.storage_context.persist(persist_dir="storage")
-
-print("Vector index saved successfully!", flush=True)
-
-print("Vector index created successfully!", flush=True)
-
-# Test retrieval
-print("STEP 5: Testing retrieval...", flush=True)
-
-retriever = index.as_retriever(
-    similarity_top_k=3
-)
-
-question = "What is deep learning?"
-
-results = retriever.retrieve(question)
-
-print("\nQUESTION:", question)
-
-for i, result in enumerate(results):
-    print(f"\n--- RESULT {i + 1} ---")
-    print(result.node.get_content())
-    print("Similarity score:", result.score)
-
-print("\nRAG pipeline completed successfully!")
+print("Index saved to storage/")

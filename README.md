@@ -1,124 +1,149 @@
-# ASTU Study Companion 🎓
+# 🎓 ASTU Study Companion
 
-**An AI-powered study assistant that helps ASTU students understand their lecture notes using Retrieval-Augmented Generation (RAG).**
+An AI study agent for the course **Probability & Random Processes (Math3211)**.
+It answers questions from the lecture notes (RAG) and cites the pages, solves probability
+problems with calculator tools, makes quizzes, plans exam study time, and remembers the
+conversation.
 
-## 📌 Project Overview
+Built for the **ASTU Excellence Club AI Bootcamp**.
 
-ASTU Study Companion is an intelligent chatbot designed to help students learn from their course materials. Students can ask questions about their lecture notes and receive AI-generated answers grounded in the uploaded learning materials.
+![ASTU Study Companion home screen](docs/images/home.png)
 
-The system uses Retrieval-Augmented Generation (RAG) to retrieve relevant information before generating an answer.
+## Features
 
-## ✨ Features
+- 💬 **Tutor chat**: answers from the lecture notes, cites the file and page, and remembers earlier messages
+- 🧮 **Probability calculators**: binomial, Poisson, normal, expected value and variance, plus a safe expression calculator. The agent shows the formula, the values and the result
+- 🎲 **Probability Lab**: sliders that redraw a distribution graph live (works without internet)
+- 📝 **Quiz generator** built from the lecture notes
+- 📅 **Exam planner**: pick any exam date and get a day-by-day or week-by-week study plan
+- 📚 **Sources and pages** under every answer, with a PDF download
+- ⬇️ **Download the chat as study notes** (Markdown)
+- 🔧 **Tools used** shown under each answer, so you can see how the agent decided
 
-- Ask questions about lecture notes using natural language.
-- Retrieve relevant information from course materials.
-- Generate contextual answers using Google Gemini.
-- Display source documents used to generate answers.
-- Chat through a simple Streamlit web interface.
-- Generate embeddings locally using FastEmbed.
+## Screenshots
 
-## 🛠️ Technologies Used
+| Tutor answer with sources | Probability Lab |
+|---|---|
+| ![Tutor answer](docs/images/tutor-answer.png) | ![Probability Lab](docs/images/probability-lab.png) |
 
-- **Python** – Main programming language
-- **LlamaIndex** – RAG framework
-- **FastEmbed** – Local text embeddings
-- **Google Gemini** – AI response generation
-- **Streamlit** – Web application interface
-- **Vector Index** – Semantic search and document retrieval
+![FastAPI docs](docs/images/api-docs.png)
 
-## 🏗️ System Architecture
+## How it works
 
-1. **Document Loading:** Reads lecture notes and learning materials.
-2. **Text Chunking:** Divides documents into smaller text sections.
-3. **Embedding Generation:** Converts text chunks into numerical vectors using FastEmbed.
-4. **Vector Indexing:** Stores the embeddings for semantic retrieval.
-5. **Retrieval:** Finds relevant lecture-note sections based on the student's question.
-6. **Response Generation:** Gemini uses the retrieved context to generate an answer.
-7. **User Interface:** Streamlit provides the interactive chatbot.
+![Architecture](docs/images/architecture.png)
 
-## 📂 Project Structure
+1. The student types a message in the **Streamlit** frontend.
+2. The frontend sends it to the **FastAPI** backend (`POST /chat`) together with a session id.
+3. The backend gives the message and the earlier conversation to the **agent**
+   (LlamaIndex `FunctionAgent` with Gemini).
+4. The agent decides which **tool** to use: search the lecture notes, run a calculator,
+   build a quiz, or count days to an exam.
+5. The answer, the sources (file and pages) and the list of tools used go back to the frontend.
 
-```text
+### Agent tools
+
+| Tool | What it does |
+|---|---|
+| `search_lecture_notes` | Searches the saved index and returns passages with file and page |
+| `get_quiz_material` | Gets passages about a topic so a quiz can be written |
+| `calculate` | Safe math expression calculator (no `eval`) |
+| `binomial_probability` | P(X=k), P(X<=k), P(X>=k), mean and variance |
+| `poisson_probability` | P(X=k), P(X<=k), P(X>=k), mean and variance |
+| `normal_probability` | z-score, P(X<=x) and P(X>x) |
+| `expected_value_and_variance` | E[X], Var(X) and standard deviation of a discrete variable |
+| `get_today`, `days_until` | Date handling for the exam planner |
+
+## Project structure
+
+```
 ASTU-Study-Companion/
-│
-├── app.py
-├── chatbot.py
-├── requirements.txt
-├── README.md
-├── .gitignore
-│
+├── backend/
+│   ├── main.py            # FastAPI routes: /chat, /lab, /files/{name}, /health
+│   ├── agent.py           # agent, tools and conversation history
+│   ├── rag.py             # loads the saved index and searches it
+│   └── math_tools.py      # probability and calculator functions
+├── frontend/
+│   └── streamlit_app.py   # user interface (Tutor and Probability Lab)
 ├── src/
-│   └── rag_pipeline.py
-│
-└── tests/
+│   └── rag_pipeline.py    # builds the index from the files in data/
+├── scripts/
+│   └── evaluate_retrieval.py
+├── tests/
+│   └── test_math_tools.py
+├── docs/images/           # screenshots and diagram used in this README
+├── .streamlit/config.toml # app colours
+├── data/                  # your PDF/TXT notes (not included in the repo)
+├── storage/               # the saved index (created by rag_pipeline.py)
+└── requirements.txt
 ```
 
-**Note:** Lecture materials, generated vector storage, virtual environments, and API credentials are kept locally and excluded from the GitHub repository.
+## Setup
 
-## ⚙️ Installation and Setup
+You need Python 3.12 or newer and a free API key from [Google AI Studio](https://aistudio.google.com).
 
-### 1. Clone the repository
+**1. Clone the project and install the libraries**
 
-```bash
-git clone https://github.com/blen1717/ASTU-Study-Companion.git
+```
+git clone https://github.com/blen1717/ASTU-Study-Companion
 cd ASTU-Study-Companion
-```
-
-### 2. Create a virtual environment
-
-```bash
 python -m venv .venv
-```
-
-Activate it on Windows:
-
-```powershell
-.venv\Scripts\Activate.ps1
-```
-
-### 3. Install dependencies
-
-```bash
+.\.venv\Scripts\Activate.ps1        # Windows (Mac/Linux: source .venv/bin/activate)
 pip install -r requirements.txt
 ```
 
-### 4. Configure your Gemini API key
+**2. Add your API key.** Create a file named `.env` in the project folder:
 
-Create a `.env` file in the project root and add the Gemini API key using the environment variable name expected by the application.
+```
+GEMINI_API_KEY=your_key_here
+GOOGLE_API_KEY=your_key_here
+```
 
-**Never upload your `.env` file to GitHub.**
+**3. Add your notes.** Put your PDF or TXT files in the `data/` folder.
 
-### 5. Add lecture materials
+**4. Build the index** (takes a few minutes because the free Gemini tier limits embeddings per minute):
 
-Create a `data` folder and place your supported lecture documents inside it.
-
-### 6. Build the knowledge index
-
-```bash
+```
 python src/rag_pipeline.py
 ```
 
-### 7. Launch the application
+**5. Start the backend**
 
-```bash
-streamlit run app.py
+```
+uvicorn backend.main:app --reload
 ```
 
-Open the local URL displayed in your terminal.
+The API docs are at <http://127.0.0.1:8000/docs>.
 
-## 🎯 Project Goal
+**6. Start the frontend** in a second terminal (activate the virtual environment first):
 
-The goal of ASTU Study Companion is to make learning more accessible by helping students interact with their lecture materials through an AI-powered question-answering system.
+```
+streamlit run frontend/streamlit_app.py
+```
 
-## 👩‍💻 Developer
+The app opens at <http://localhost:8501>.
 
-**Blen Assefa**
+## Evaluation
 
-Computer Science and Engineering Student  
-Adama Science and Technology University (ASTU)
+| Check | How to run | Result |
+|---|---|---|
+| Calculator correctness | `python -m pytest tests -q` | 7 unit tests, values checked against known results |
+| Retrieval quality | `python -m scripts.evaluate_retrieval` | 10 questions, top-3 retrieval, **100% hit rate** |
+| Agent behaviour | Checked by hand | Notes questions, calculations, quizzes and exam plans each use the expected tool |
 
-GitHub: [@blen1717](https://github.com/blen1717)
+The retrieval test set is small. One question was replaced during testing because its topic
+does not appear in the slides, so the test was unfair rather than the retriever wrong.
 
----
+## Limitations
 
-*Built as an AI and Machine Learning project.*
+- Conversation history and source tracking are kept in backend memory. This is fine for one
+  user at a time, and it is cleared when the server restarts.
+- Answers need an internet connection (Gemini). The calculators and the Probability Lab work offline.
+- The free Gemini tier limits how fast the index can be built.
+
+## Future work
+
+- Fully offline mode with local models (Ollama)
+- Deployment (backend on Render, frontend on Streamlit Community Cloud)
+- Per-user sessions stored in a database
+
+Built by Blen Assefa for the ASTU Excellence Club AI Bootcamp.
